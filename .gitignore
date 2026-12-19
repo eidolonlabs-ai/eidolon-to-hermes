@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+.venv/
+
+# Your own data. Never commit an export or a converted folder.
+companion_export_*
+*.jsonl
+hermes-companion/
+*-hermes/
+.benchmarks/

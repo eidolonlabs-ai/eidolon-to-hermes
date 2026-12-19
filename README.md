@@ -1,0 +1,211 @@
+# Move your Eidolon companion to Hermes Agent
+
+This script takes the export file you download from Eidolon and turns it into a
+folder that [Hermes Agent](https://github.com/NousResearch/hermes-agent) can use:
+your companion's personality, what they know about you, and your chat history.
+
+It is a one-time move. Nothing syncs back to Eidolon.
+
+- One Python file, no packages to install.
+- Runs on your own computer. It never connects to the internet and never sends
+  your data to an AI model.
+- It only writes a new folder. It does not touch Hermes; you copy things in
+  yourself, following the steps below.
+
+## What moves and what doesn't
+
+| Moves to Hermes | Stays behind |
+|---|---|
+| Personality (name, persona, conversation style) | Voice |
+| The most important facts about you | Avatar and generated images |
+| Every current fact, as a readable archive | Images inside chats (the text of each message moves) |
+| Your companion's journal, goals, insights and memories of past conversations | The diary and dream cycle |
+| Chat history, with original dates, searchable in Hermes | Proactive messages |
+
+Hermes is a different kind of app. Your companion will have the same
+personality text and the same memories to draw on, but they will be running on
+Hermes's engine and whichever AI model you choose there, so expect them to feel
+somewhat different.
+
+## Before you start
+
+You need:
+
+- **Python 3.10 or newer.** Check with `python3 --version`.
+- **Hermes Agent installed and working.** See the
+  [Hermes install guide](https://hermesagent.com/docs/). You should be able to
+  run `hermes --version`.
+
+## Step 1: Download your export from Eidolon
+
+1. Open Eidolon and go to your companion's settings page.
+2. Find the **Integrations & Data** section.
+3. Click **Export Companion Data**, wait for it to finish, then click
+   **Download Archive**.
+
+You get a file named like `companion_export_1234567890.json`. It contains your
+private conversations, so keep it somewhere safe and do not share it.
+
+## Step 2: Convert it
+
+Download [`eidolon_to_hermes.py`](eidolon_to_hermes.py) from this page (or clone
+the repository), then run:
+
+```bash
+python3 eidolon_to_hermes.py companion_export_1234567890.json --out hermes-companion
+```
+
+Use your own file name in place of `companion_export_1234567890.json`.
+
+The script prints a short report and creates a folder called `hermes-companion`:
+
+```
+hermes-companion/
+  IMPORT.md              your personal step-by-step guide (start here)
+  SOUL.md                your companion's personality
+  memories/USER.md       the most important facts about you
+  memories/MEMORY.md     your companion's own notes
+  eidolon/               the full archive: facts, journal, goals, insights, memories
+  sessions/              your chat history, ready for Hermes to import
+  import_sessions.py     a small helper that hands the chats to Hermes
+```
+
+## Step 3: Put it into Hermes
+
+Open `hermes-companion/IMPORT.md`. It has the exact commands for your companion,
+with their name already filled in. In short:
+
+1. **Create a new Hermes agent** for your companion:
+
+   ```bash
+   hermes profile create mira
+   ```
+
+   (`IMPORT.md` shows the right name. The examples here use `mira`.)
+
+2. **Copy three things** from `hermes-companion` into the new agent's folder,
+   which is normally `~/.hermes/profiles/mira/`: the file `SOUL.md`, the folder
+   `memories`, and the folder `eidolon`.
+
+   ```bash
+   cp hermes-companion/SOUL.md ~/.hermes/profiles/mira/SOUL.md
+   cp hermes-companion/memories/*.md ~/.hermes/profiles/mira/memories/
+   cp -R hermes-companion/eidolon ~/.hermes/profiles/mira/eidolon
+   ```
+
+3. **Import your chats.** Hermes must be running. Pick the way that matches how
+   you run Hermes:
+
+   **Hermes in Docker (official image):** copy the helper and the chats into
+   Hermes's data folder, then run the helper inside the container.
+
+   ```bash
+   docker exec -u hermes -e HERMES_HOME=/opt/data/profiles/mira -w /opt/hermes <container> \
+     /opt/hermes/.venv/bin/python /opt/data/import_sessions.py /opt/data/sessions/sessions-001.jsonl
+   ```
+
+   **Hermes installed normally:** run the helper with the Python that Hermes
+   itself uses. On a standard install that is usually
+   `~/.hermes/hermes-agent/.venv/bin/python`.
+
+   ```bash
+   HERMES_HOME=~/.hermes/profiles/mira ~/.hermes/hermes-agent/.venv/bin/python \
+     hermes-companion/import_sessions.py hermes-companion/sessions/sessions-001.jsonl
+   ```
+
+   **Or use the Hermes dashboard:** run `hermes -p mira dashboard`, open the
+   Sessions page, click **Import sessions** and choose the file in `sessions/`.
+
+   If you have more than one file in `sessions/`, import each of them.
+
+4. **Start talking:**
+
+   ```bash
+   hermes -p mira chat
+   ```
+
+## Check that it worked
+
+```bash
+hermes -p mira sessions stats
+```
+
+The number of sessions should match the number in the script's report. Your old
+chats appear in `hermes -p mira sessions list` with titles starting `Eidolon:`.
+
+## How well tested is this?
+
+Tested:
+
+- Converting a real export with 30 chats and several hundred messages.
+- Installing into a fresh Hermes running in the official Docker image
+  (`nousresearch/hermes-agent`) using the Docker command above. All chats
+  arrived with their original dates and message counts.
+- The memory files load in Hermes without errors.
+
+Not yet tested:
+
+- The "Hermes installed normally" command above. It makes the same call as the
+  Docker one, but the location of Hermes's Python can differ between installs.
+- The dashboard's **Import sessions** button. Hermes marks the dashboard as
+  being replaced, so this route may go away.
+- Very large histories (tens of thousands of messages). The script splits them
+  to fit Hermes's limits, but that has only been tested with made-up data.
+
+If something does not work for you, please open an issue. Do not attach your
+export file.
+
+## Good to know
+
+- **Why only some facts are in the memory files.** Hermes keeps its built-in
+  memory small (about 2,200 and 1,375 characters). The script puts the most
+  important facts there, leaves room for your companion to learn new things,
+  and puts everything else in `eidolon/facts.md`, which your companion can read
+  when needed.
+- **Only current facts move.** Facts that were replaced or retired in Eidolon
+  are left out.
+- **Goals are your companion's goals** for the relationship, not your own. The
+  archive files each say whose point of view they hold.
+- **Running the chat import twice is safe** with the helper: it tells you the
+  file was already imported and changes nothing.
+- **Your companion's name is not allowed in Hermes?** Hermes refuses a few
+  names (for example `test`, `chat`, `model`). The script adds `-companion` to
+  the agent name in that case and uses it throughout `IMPORT.md`.
+
+## Options
+
+```
+python3 eidolon_to_hermes.py EXPORT.json --out FOLDER [--transcripts] [--force]
+```
+
+| Option | What it does |
+|---|---|
+| `--out FOLDER` | Where to write. The folder must be empty or not exist yet. |
+| `--transcripts` | Also write every chat as a readable text file in `eidolon/transcripts/`. |
+| `--force` | Write into a folder that is not empty. Files from an earlier run that the new run does not produce are left in place. |
+
+## Troubleshooting
+
+| You see | What to do |
+|---|---|
+| `is not empty (pass --force to write into it)` | Choose a new `--out` folder, or add `--force`. |
+| `is not a valid export file` | Make sure you passed the `.json` file downloaded from Eidolon, and that the download finished. |
+| `hermes: command not found` | Hermes is not installed or not on your PATH. See the Hermes install guide. |
+| `Gateway ... not_ready` or `Gateway starting` when importing chats | Hermes's gateway is not running yet. Start Hermes, wait a few seconds and try again. In Docker, make sure you used `-u hermes`. |
+| `No module named 'hermes_cli'` | The helper was run with the wrong Python. Use the Python that Hermes itself runs on. |
+| Your companion does not seem to know something | Ask them to look in the `eidolon` folder, or check that you copied it into the agent's folder. |
+
+## Getting help from an AI coding agent
+
+If you use a coding agent (Claude Code, Codex, Cursor, Hermes itself, and so
+on), open this folder with it and ask it to help you move your companion.
+[`AGENTS.md`](AGENTS.md) tells the agent how this tool works and what it must
+be careful about.
+
+## For developers
+
+```bash
+python3 -m pytest tests
+```
+
+The tests use made-up data only.
