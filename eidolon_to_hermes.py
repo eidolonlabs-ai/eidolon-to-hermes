@@ -325,6 +325,18 @@ _SOUL_SECTIONS = (
 )
 
 
+_HEADING = re.compile(r"^(#{1,6})(?=\s)", re.MULTILINE)
+
+
+def _nest(body: str) -> str:
+    """Push markdown headings inside a persona field below the ``##`` section that holds it."""
+    levels = [len(match.group(1)) for match in _HEADING.finditer(body)]
+    shift = 3 - min(levels) if levels else 0
+    if shift <= 0:
+        return body
+    return _HEADING.sub(lambda match: "#" * min(6, len(match.group(1)) + shift), body)
+
+
 def build_soul(export: dict[str, Any]) -> str:
     """Hermes SOUL.md: who the companion is and how it talks."""
     character = _section(export, "character")
@@ -333,11 +345,11 @@ def build_soul(export: dict[str, Any]) -> str:
     for key, heading in _SOUL_SECTIONS:
         body = _render_value(character.get(key))
         if body:
-            parts.append(f"## {heading}\n\n{body}")
+            parts.append(f"## {heading}\n\n{_nest(body)}")
     visual = _section(character, "visual_dna")
     appearance = _text(visual.get("description")) or _text(visual.get("visual_description"))
     if appearance:
-        parts.append(f"## Appearance\n\n{appearance}")
+        parts.append(f"## Appearance\n\n{_nest(appearance)}")
     return "\n\n".join(parts) + "\n"
 
 

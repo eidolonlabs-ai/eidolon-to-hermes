@@ -163,7 +163,8 @@ chats appear in `hermes -p mira sessions list` with titles starting `Eidolon:`.
 
 Tested:
 
-- Converting a real export with 30 chats and several hundred messages.
+- Converting eleven real exports, from 6 messages to about 1,350, with session and
+  message totals checked against Hermes after each import.
 - Installing into a fresh Hermes v1.0.7 running in the official Docker image
   (`nousresearch/hermes-agent`) using the Docker command above. All chats
   arrived with their original dates and message counts.

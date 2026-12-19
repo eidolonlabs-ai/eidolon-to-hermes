@@ -538,3 +538,16 @@ def test_self_facts_use_spare_room_when_there_are_few_other_facts():
          "status": "active", "superseded_by": None} for i in range(10)]}
     _, memory_md, stats = mod.build_memory_files(export)
     assert stats["self_facts_in_memory"] == 10 and len(memory_md) <= mod.MEMORY_FILL
+
+
+def test_headings_inside_persona_text_are_nested_under_their_section():
+    export = make_export()
+    export["character"]["persona_definition"] = "Intro line.\n\n## Background\n\nGrew up inland.\n\n### Career\n\nPilot."
+    export["character"]["visual_dna"] = {"description": "# Canonical look\n\nSilver hair.\n\n## Variations\n\nWinter coat."}
+    soul = mod.build_soul(export)
+    top = [line for line in soul.splitlines() if line.startswith("## ")]
+    assert "## Persona" in top and "## Appearance" in top
+    assert "## Background" not in top and "## Variations" not in top and "## Canonical look" not in top
+    assert "### Background" in soul and "#### Career" in soul
+    assert "### Canonical look" in soul and "#### Variations" in soul
+    assert soul.count("\n# ") == 0 and soul.startswith("# Mira")
