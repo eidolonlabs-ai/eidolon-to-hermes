@@ -25,9 +25,12 @@ Output:
 | `SOUL.md` | Personality. Replaces the new Hermes agent's `SOUL.md`. |
 | `memories/USER.md`, `memories/MEMORY.md` | Hermes built-in memory, entries separated by `\n§\n`. |
 | `eidolon/*.md` | Full archive. Copied into the agent's home; read on demand. |
-| `docs/eidolon-export-format.md` (in this repository) | Eidolon's own schema guide for the export. Read it before answering any question about what a field means. |
-| `sessions/sessions-NNN.jsonl` | Chat history, one Hermes session per line. |
-| `import_sessions.py` | Hands a sessions file to the running Hermes gateway. |
+| `sessions/sessions-NNN.jsonl` | Chat history, one Hermes session per line. Absent when the export has no chats with text. |
+| `import_sessions.py` | Hands a sessions file to the running Hermes gateway. Absent when there are no session files. |
+
+Also in this repository: `docs/eidolon-export-format.md`, Eidolon's own schema
+guide for the export. Read it before answering any question about what a field
+means.
 
 ## Rules you must follow
 
@@ -64,14 +67,16 @@ Output:
    `hermes --version` reports v0.23.3 or newer. `import_sessions.py` relies on
    the gateway's session import, which first shipped in v0.23.3; the authors
    tested on v1.0.7 only. If Hermes is older, tell the person and suggest
-   `hermes update` before going on. Do not update it for them without asking. Find out how Hermes is run: installed normally, or
-   in Docker (`docker ps` shows a `nousresearch/hermes-agent` container).
+   `hermes update` before going on. Do not update it for them without asking.
+   Find out how Hermes is run: installed normally, or in Docker (`docker ps`
+   shows a `nousresearch/hermes-agent` container).
 2. Ask where the export file is. It is named like
    `companion_export_<number>.json`.
 3. Convert into a new folder:
    `python3 eidolon_to_hermes.py <export> --out hermes-companion`
-   Relay the report: facts in each memory file, chats and messages written,
-   anything skipped.
+   Relay the report: facts in each memory file, self-facts, chats and
+   messages in the export and written, and each line about what was skipped,
+   left out or joined.
 4. Read `hermes-companion/IMPORT.md`. Tell the person what the next steps will
    change, and get their go-ahead.
 5. Create the agent: `hermes profile create <name>`.
@@ -133,6 +138,8 @@ hermes -p <name> sessions list
 - Imported sessions have titles starting `Eidolon:` and their original dates.
 - `SOUL.md` in the agent's home starts with `# <companion name>`.
 - `memories/USER.md` and `memories/MEMORY.md` exist in the agent's home.
+  `USER.md` is empty when the export has no facts about the user; that is
+  correct, not a failure.
 
 Run these with `-p <name>`. Each Hermes agent has its own `state.db`; without
 `-p` you are looking at the default agent, which will show none of the chats.
@@ -144,12 +151,12 @@ Run these with `-p <name>`. Each Hermes agent has its own `state.db`; without
 
   | Export section | What it means | Where it goes |
   |---|---|---|
-  | `character` | The companion. `persona_definition` is the source of truth | `SOUL.md` |
-  | `top_of_mind_journal` | The companion's own summary of the user: interpretation, not the user's words | `eidolon/overview.md` |
+  | `character` | The companion. `persona_definition` is the source of truth; `visual_dna.description` is the appearance | `SOUL.md`. Headings inside those texts are nested under the section that holds them |
+  | `top_of_mind_journal` | The companion's own summary of the user: interpretation, not the user's words | `eidolon/overview.md`. Some companions have none: the file then holds a placeholder and `MEMORY.md` does not mention it |
   | `memories.facts`, scope `user` | Facts about the human and their life | `USER.md`, then `MEMORY.md`; all in `eidolon/facts.md` |
   | `memories.facts`, scope `shared` | Facts about the relationship | `MEMORY.md`; `eidolon/facts.md` |
   | `memories.facts`, scope `character` | Facts about the companion | `MEMORY.md`; `eidolon/facts.md` |
-  | `character_fact_candidates` | What the companion said about itself. `active` is established; `candidate` is a passing remark | `active` in `MEMORY.md`; both in `eidolon/companion_facts.md`, labelled |
+  | `character_fact_candidates` | What the companion said about itself. `active` is established; `candidate` is a passing remark | `active` in `MEMORY.md` after the other facts, guaranteed up to a third of the file; `active` and `candidate` in `eidolon/companion_facts.md` under separate headings; replaced entries left out |
   | `goals` | The **companion's** goals for the relationship. Not the user's goals, which are facts such as `WANTS_TO` | `eidolon/goals.md` |
   | `insights` | The companion's inferences about the user. Impressions, not facts. `importance` fades with age | `eidolon/insights.md` |
   | `journal` | Creative writing by the companion. Dreams and musings are fiction or reflection, not events | `eidolon/journal.md` |
@@ -164,9 +171,19 @@ Run these with `-p <name>`. Each Hermes agent has its own `state.db`; without
   `claim_status` is `current`, `superseded_by` is null and `resolved_at` is
   null. The rest are history or disputed and are left out on purpose. Do not
   add them back as if they were true.
-- **Counts differ slightly from Eidolon.** Back-to-back messages from the same
-  speaker are merged, because Hermes requires turns to alternate. Messages with
-  no text (image-only) are left out and counted in the report.
+- **Counts differ slightly from Eidolon, and the report explains each gap.**
+  Back-to-back messages from the same speaker are joined, because Hermes
+  requires turns to alternate; no text is lost. Messages with no text
+  (image-only) and chats with no text at all are left out. A chat the companion
+  started gets one extra first turn reading
+  `(imported conversation begins with an assistant reply)`; that line is added
+  on purpose, the same way Hermes's own importer does it. So: turns written =
+  messages in the export, minus empty, minus joined, plus one per
+  companion-started chat.
+- **`MEMORY.md` layout.** In order: a short pointer to the archive, facts about
+  the relationship and the companion, user facts that did not fit `USER.md`,
+  then established self-facts. Whole entries only; an entry that does not fit
+  is in the archive instead.
 - **Memory changes need a new session.** Hermes reads the memory files when a
   session starts.
 - **`--force`** writes into a non-empty folder but does not remove files from

@@ -16,11 +16,13 @@ It is a one-time move. Nothing syncs back to Eidolon.
 
 | Moves to Hermes | Stays behind |
 |---|---|
-| Personality (name, persona, conversation style) | Voice |
-| The most important facts about you | Avatar and generated images |
-| Every current fact, as a readable archive | Images inside chats (the text of each message moves) |
-| Your companion's journal, goals, insights and memories of past conversations | The diary and dream cycle |
-| Chat history, with original dates, searchable in Hermes | Proactive messages |
+| Personality (name, persona, conversation style, appearance description) | Voice |
+| The most important facts about you and about the two of you | Avatar and generated images |
+| What your companion established about themself | Images inside chats (the text of each message moves) |
+| Every current fact, as a readable archive | The diary and dream cycle (past entries move; new ones are not written) |
+| Your companion's summary of you, journal, goals, insights and remembered moments | Proactive messages |
+| Decisions you recorded | Eidolon's goal system (the goals move as a readable file only) |
+| Chat history, with original dates, searchable in Hermes | |
 
 Hermes is a different kind of app. Your companion will have the same
 personality text and the same memories to draw on, but they will be running on
@@ -69,7 +71,7 @@ hermes-companion/
   IMPORT.md              your personal step-by-step guide (start here)
   SOUL.md                your companion's personality
   memories/USER.md       the most important facts about you
-  memories/MEMORY.md     your companion's own notes
+  memories/MEMORY.md     your companion's notes: facts about the two of you and about themself
   eidolon/               the full archive (see "What is in the archive" below)
   sessions/              your chat history, ready for Hermes to import
   import_sessions.py     a small helper that hands the chats to Hermes
@@ -137,9 +139,9 @@ not mix them up.
 
 | File | What it is |
 |---|---|
-| `overview.md` | Your companion's own summary of you. The best single overview. |
+| `overview.md` | Your companion's own summary of you. The best single overview. Not every companion has one; if yours does not, the file says so. |
 | `facts.md` | Facts still held to be true, grouped: about you, about the two of you, about your companion. |
-| `companion_facts.md` | What your companion said about themself in chat. |
+| `companion_facts.md` | What your companion said about themself in chat, split into "Established" and "Mentioned in passing". |
 | `decisions.md` | Decisions you discussed or recorded. |
 | `goals.md` | Your **companion's** goals for the relationship, not your goals. Your own goals are in `facts.md`. |
 | `insights.md` | Your companion's impressions of you. Impressions, not facts. |
@@ -156,8 +158,13 @@ here as [`docs/eidolon-export-format.md`](docs/eidolon-export-format.md).
 hermes -p mira sessions stats
 ```
 
-The number of sessions should match the number in the script's report. Your old
-chats appear in `hermes -p mira sessions list` with titles starting `Eidolon:`.
+The session and message totals should match the ones in the script's report.
+Your old chats appear in `hermes -p mira sessions list` with titles starting
+`Eidolon:`.
+
+Always include `-p mira` (your agent's name). Each Hermes agent keeps its own
+history, so without it you are looking at a different agent and will see none
+of the imported chats.
 
 ## How well tested is this?
 
@@ -191,6 +198,17 @@ export file.
   important facts there, leaves room for your companion to learn new things,
   and puts everything else in `eidolon/facts.md`, which your companion can read
   when needed.
+- **What goes where.** `USER.md` holds facts about you only. `MEMORY.md` holds
+  a short pointer to the archive, facts about the two of you and about your
+  companion, and what your companion established about themself (up to about a
+  third of the file, more if there is room). If your companion has no facts
+  about you, `USER.md` is empty; that is fine.
+- **The message count is usually a little lower than in Eidolon.** Hermes needs
+  speakers to take turns, so back-to-back messages from the same speaker are
+  joined into one (no text is lost). Messages with no text, such as image-only
+  ones, and chats with no text at all are left out. A chat that your companion
+  started gets a one-line placeholder at the top. The report lists each of
+  these with a count.
 - **Only current facts move.** Facts that were replaced, ended or disputed in
   Eidolon are left out. Your name and facts you confirmed yourself are placed
   first.
@@ -220,6 +238,7 @@ python3 eidolon_to_hermes.py EXPORT.json --out FOLDER [--transcripts] [--force]
 |---|---|
 | `is not empty (pass --force to write into it)` | Choose a new `--out` folder, or add `--force`. |
 | `is not a valid export file` | Make sure you passed the `.json` file downloaded from Eidolon, and that the download finished. |
+| `hermes profile create` says the name already exists | You already have a Hermes agent with that name. Pick another name and use it in place of the one in `IMPORT.md` in every command. Do not copy files into the existing agent. |
 | `hermes: command not found` | Hermes is not installed or not on your PATH. See the Hermes install guide. |
 | `Gateway ... not_ready` or `Gateway starting` when importing chats | Hermes's gateway is not running yet. Start Hermes, wait a few seconds and try again. In Docker, make sure you used `-u hermes`. |
 | The helper fails with an error about `session.mutate` or an unknown operation | Your Hermes is older than v0.23.3. Run `hermes update`, or use the dashboard route. |
