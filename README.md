@@ -232,3 +232,7 @@ python3 -m pytest tests
 ```
 
 The tests use made-up data only.
+
+## License
+
+[MIT](LICENSE).
