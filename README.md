@@ -32,9 +32,13 @@ somewhat different.
 You need:
 
 - **Python 3.10 or newer.** Check with `python3 --version`.
-- **Hermes Agent installed and working.** See the
-  [Hermes install guide](https://hermesagent.com/docs/). You should be able to
-  run `hermes --version`.
+- **Hermes Agent v0.23.3 or newer, installed and working.** Check with
+  `hermes --version`. This was tested on v1.0.7. See the
+  [Hermes install guide](https://hermesagent.com/docs/).
+
+  The chat import helper needs v0.23.3 or newer. On an older Hermes, update
+  first (`hermes update`), or use the dashboard route in Step 3, which exists
+  in older versions but has not been tested.
 
 ## Step 1: Download your export from Eidolon
 
@@ -160,7 +164,7 @@ chats appear in `hermes -p mira sessions list` with titles starting `Eidolon:`.
 Tested:
 
 - Converting a real export with 30 chats and several hundred messages.
-- Installing into a fresh Hermes running in the official Docker image
+- Installing into a fresh Hermes v1.0.7 running in the official Docker image
   (`nousresearch/hermes-agent`) using the Docker command above. All chats
   arrived with their original dates and message counts.
 - The memory files load in Hermes without errors.
@@ -169,6 +173,8 @@ Not yet tested:
 
 - The "Hermes installed normally" command above. It makes the same call as the
   Docker one, but the location of Hermes's Python can differ between installs.
+- Hermes versions other than v1.0.7. The minimum of v0.23.3 comes from reading
+  Hermes's source history, not from running it.
 - The dashboard's **Import sessions** button. Hermes marks the dashboard as
   being replaced, so this route may go away.
 - Very large histories (tens of thousands of messages). The script splits them
@@ -215,6 +221,7 @@ python3 eidolon_to_hermes.py EXPORT.json --out FOLDER [--transcripts] [--force]
 | `is not a valid export file` | Make sure you passed the `.json` file downloaded from Eidolon, and that the download finished. |
 | `hermes: command not found` | Hermes is not installed or not on your PATH. See the Hermes install guide. |
 | `Gateway ... not_ready` or `Gateway starting` when importing chats | Hermes's gateway is not running yet. Start Hermes, wait a few seconds and try again. In Docker, make sure you used `-u hermes`. |
+| The helper fails with an error about `session.mutate` or an unknown operation | Your Hermes is older than v0.23.3. Run `hermes update`, or use the dashboard route. |
 | `No module named 'hermes_cli'` | The helper was run with the wrong Python. Use the Python that Hermes itself runs on. |
 | Your companion does not seem to know something | Ask them to look in the `eidolon` folder, or check that you copied it into the agent's folder. |
 

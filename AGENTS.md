@@ -61,7 +61,10 @@ Output:
 ## The procedure
 
 1. Confirm prerequisites: `python3 --version` is 3.10 or newer, and
-   `hermes --version` works. Find out how Hermes is run: installed normally, or
+   `hermes --version` reports v0.23.3 or newer. `import_sessions.py` relies on
+   the gateway's session import, which first shipped in v0.23.3; the authors
+   tested on v1.0.7 only. If Hermes is older, tell the person and suggest
+   `hermes update` before going on. Do not update it for them without asking. Find out how Hermes is run: installed normally, or
    in Docker (`docker ps` shows a `nousresearch/hermes-agent` container).
 2. Ask where the export file is. It is named like
    `companion_export_<number>.json`.
