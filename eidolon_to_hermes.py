@@ -461,7 +461,8 @@ def build_archive(export: dict[str, Any], transcripts: bool) -> dict[str, str]:
 
 def _merge(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, int]]:
     turns: list[dict[str, Any]] = []
-    counts = {"messages_dropped_role": 0, "messages_skipped_empty": 0, "messages_cut": 0}
+    counts = {"messages_in_export": len(messages), "messages_dropped_role": 0, "messages_skipped_empty": 0,
+              "messages_cut": 0, "messages_merged": 0}
     for message in messages:
         role = _ROLE_MAP.get(str(message.get("role") or ""))
         if role is None:
@@ -473,6 +474,7 @@ def _merge(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[s
             continue
         if turns and turns[-1]["role"] == role:
             turns[-1]["content"] += "\n\n" + content
+            counts["messages_merged"] += 1
         else:
             turns.append({"role": role, "content": content, "timestamp": _epoch(message.get("created_at"))})
     for turn in turns:
@@ -514,7 +516,8 @@ def build_sessions(export: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
     titles: set[str] = set()
     ids: set[str] = set()
     stats = {"chats_total": 0, "sessions_written": 0, "messages_written": 0,
-             "chats_skipped_empty": 0, "messages_dropped_role": 0, "messages_skipped_empty": 0, "messages_cut": 0}
+             "chats_skipped_empty": 0, "messages_in_export": 0, "messages_dropped_role": 0,
+             "messages_skipped_empty": 0, "messages_cut": 0, "messages_merged": 0}
     for chat in _rows(export.get("chats")):
         stats["chats_total"] += 1
         turns, counts = _merge(_rows(chat.get("messages")))
@@ -648,8 +651,9 @@ def _report(stats: dict[str, int], out: Path) -> str:
         f"Wrote {out}",
         f"Facts: {stats['facts_total']} current. {stats['facts_in_user']} in memories/USER.md, "
         f"{stats['facts_in_memory']} in memories/MEMORY.md, {stats['facts_archive_only']} only in eidolon/facts.md.",
-        f"Chats: {stats['chats_total']} in the export. {stats['sessions_written']} session(s) with "
-        f"{stats['messages_written']} message(s) in {stats['session_files']} file(s) under sessions/.",
+        f"Chats: {stats['chats_total']} chat(s) and {stats['messages_in_export']} message(s) in the export. "
+        f"{stats['sessions_written']} session(s) with {stats['messages_written']} message(s) in "
+        f"{stats['session_files']} file(s) under sessions/.",
     ]
     if stats["self_facts_total"]:
         lines.insert(2, f"Facts your companion established about themself: {stats['self_facts_total']}. "
@@ -660,6 +664,9 @@ def _report(stats: dict[str, int], out: Path) -> str:
         lines.append(f"Left out {stats['messages_dropped_role']} message(s) that were not from you or the companion.")
     if stats["messages_skipped_empty"]:
         lines.append(f"Left out {stats['messages_skipped_empty']} message(s) with no text (for example image-only).")
+    if stats["messages_merged"]:
+        lines.append(f"Joined {stats['messages_merged']} back-to-back message(s) from the same speaker into the "
+                     "message before, because Hermes needs speakers to alternate. No text was lost.")
     if stats["messages_cut"]:
         lines.append(f"Cut {stats['messages_cut']} very long message(s) to {MAX_MESSAGE_CHARS:,} characters.")
     if stats["soul_chars"] > SOUL_SOFT_LIMIT:

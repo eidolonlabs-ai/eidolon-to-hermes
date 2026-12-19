@@ -491,3 +491,15 @@ def test_soul_includes_appearance_from_visual_dna():
     assert "## Appearance" in mod.build_soul(export) and "silver hair" in mod.build_soul(export)
     export["character"]["visual_dna"] = {"visual_description": "Older key works too."}
     assert "Older key works too." in mod.build_soul(export)
+
+
+def test_merged_messages_are_counted_and_reported(tmp_path, capsys):
+    export = make_export()
+    export["chats"][0]["messages"] += [msg("user", "one more"), msg("user", "and another")]
+    _, stats = mod.build_sessions(export)
+    assert stats["messages_merged"] == 1 and stats["messages_in_export"] == 14
+    src = tmp_path / "export.json"
+    src.write_text(json.dumps(export), encoding="utf-8")
+    assert mod.main([str(src), "--out", str(tmp_path / "o")]) == 0
+    out = capsys.readouterr().out
+    assert "14 message(s) in the export" in out and "Joined 1 back-to-back message(s)" in out
