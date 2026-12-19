@@ -117,6 +117,7 @@ def test_memory_files_respect_hermes_limits_and_do_not_overlap():
 def test_memory_files_with_no_facts():
     user_md, memory_md, stats = mod.build_memory_files({"memories": {"facts": []}})
     assert user_md == "" and memory_md == mod.ARCHIVE_NOTE and stats["facts_total"] == 0
+    assert "overview" not in memory_md
 
 
 def test_fact_longer_than_any_budget_is_archive_only():
@@ -415,7 +416,9 @@ def test_overview_is_its_own_file_and_named_first_in_the_memory_note():
     assert "Thinking about the trip." in files["eidolon/overview.md"]
     assert "Thinking about the trip." not in files["eidolon/journal.md"]
     assert "Mira's own summary of the user" in files["eidolon/overview.md"]
-    assert "eidolon/overview.md" in mod.ARCHIVE_NOTE
+    assert "eidolon/overview.md" in mod.OVERVIEW_HINT and "overview" not in mod.ARCHIVE_NOTE
+    assert "eidolon/overview.md" in mod.build_memory_files(make_export())[1]
+    assert len(mod.ARCHIVE_NOTE) <= 170
 
 
 def test_journal_says_dreams_and_musings_are_not_events():
@@ -514,3 +517,24 @@ def test_traits_object_renders_as_plain_text_not_json():
     assert '["curious"' not in soul and "response_style" not in soul and '- extra: {"a": 1}' in soul
     export["character"]["conversation_guidelines"] = ["Be honest", ["nested", "list"]]
     assert "- nested, list" in mod.build_soul(export)
+
+
+def test_self_facts_share_the_notes_file_with_relationship_facts():
+    export = {"character": {"name": "Mira"}, "memories": {"facts": [
+        _fact(i, fact=f"Shared fact {i:03d} " + "s" * 70, scope="shared") for i in range(28)]},
+        "character_fact_candidates": [
+            {"id": f"s{i}", "fact": f"Self fact {i:03d} " + "c" * 90, "predicate": "HAS_TRAIT", "object_value": "x",
+             "status": "active", "superseded_by": None} for i in range(10)]}
+    _, memory_md, stats = mod.build_memory_files(export)
+    assert len(memory_md) <= mod.MEMORY_FILL
+    assert 3 <= stats["self_facts_in_memory"] <= 5 and stats["facts_in_memory"] >= 8
+    assert memory_md.index("Shared fact") < memory_md.index("Self fact")
+    assert len("\n§\n".join(e for e in memory_md.split("\n§\n") if e.startswith("Self fact"))) <= mod.MEMORY_FILL // 3
+
+
+def test_self_facts_use_spare_room_when_there_are_few_other_facts():
+    export = {"character": {"name": "Mira"}, "memories": {"facts": []}, "character_fact_candidates": [
+        {"id": f"s{i}", "fact": f"Self fact {i:03d} " + "c" * 90, "predicate": "HAS_TRAIT", "object_value": "x",
+         "status": "active", "superseded_by": None} for i in range(10)]}
+    _, memory_md, stats = mod.build_memory_files(export)
+    assert stats["self_facts_in_memory"] == 10 and len(memory_md) <= mod.MEMORY_FILL

@@ -29,11 +29,14 @@ MEMORY_FILL = MEMORY_LIMIT * 3 // 4
 # Hermes joins memory entries with this (tools/memory_tool_store.py ENTRY_DELIMITER).
 ENTRY_DELIMITER = "\n§\n"
 ARCHIVE_NOTE = (
-    "My Eidolon archive is in the eidolon/ folder of my Hermes home. Start with eidolon/overview.md, my own "
-    "summary of the user. The folder also has all facts, facts about me, my journal, my own goals for our "
-    "relationship, my insights about the user, their decisions and remembered moments. Read it with file tools "
-    "when I need detail."
+    "My Eidolon archive is in the eidolon/ folder of my Hermes home: all facts, my journal, my own goals for our "
+    "relationship, my insights. I read it with file tools."
 )
+# Added only when the export has an overview (top_of_mind_journal); not every companion has one.
+OVERVIEW_HINT = " Start with eidolon/overview.md, my summary of the user."
+# Facts the companion established about itself may take up to this share of MEMORY.md before other facts.
+# The export guide ranks facts about the user and the relationship above them, so they must not crowd those out.
+SELF_FACT_SHARE = 3
 
 # Hermes session import limits, with headroom under the real ones
 # (500 sessions, 10,000 messages per session, 50,000 messages, 5 MB per session, 25 MB in all).
@@ -242,12 +245,25 @@ def pack_entries(texts: list[str], limit: int, delimiter: str) -> tuple[str, int
     return delimiter.join(texts[i] for i in used), len(used)
 
 
+def _take(texts: list[str], room: int) -> tuple[list[int], int]:
+    """Indexes of the whole entries that fit in ``room``, and what they cost with their delimiters."""
+    used: list[int] = []
+    cost = 0
+    for index, text in enumerate(texts):
+        price = len(text) + len(ENTRY_DELIMITER)
+        if text and cost + price <= room:
+            used.append(index)
+            cost += price
+    return used, cost
+
+
 def build_memory_files(export: dict[str, Any]) -> tuple[str, str, dict[str, int]]:
     """``(USER.md, MEMORY.md, stats)``, each filled to three quarters of its Hermes default limit.
 
     USER.md is Hermes's profile of the user, so only facts about the user go there. MEMORY.md holds the
-    archive note, what the companion established about itself, facts about the relationship, and then the
-    user facts that did not fit USER.md.
+    archive note, then facts about the relationship and the companion and the user facts that did not fit
+    USER.md, then what the companion established about itself. Self-facts are guaranteed up to a third of
+    the file and take more only when the other facts leave room.
     """
     facts = current_facts(export)
     by_scope: dict[str, list[str]] = {"user": [], "shared": [], "character": []}
@@ -258,19 +274,24 @@ def build_memory_files(export: dict[str, Any]) -> tuple[str, str, dict[str, int]
     taken = set(in_user)
     rest = [text for index, text in enumerate(about_user) if index not in taken]
 
+    has_overview = bool(_text(_section(export, "top_of_mind_journal").get("content")))
+    note = ARCHIVE_NOTE + (OVERVIEW_HINT if has_overview else "")
+    other = by_scope["shared"] + by_scope["character"] + rest
     established, _ = companion_self_facts(export)
-    entries = ([("note", ARCHIVE_NOTE)] + [("self", text) for text in established]
-               + [("fact", text) for text in by_scope["character"] + by_scope["shared"] + rest])
-    in_memory = _pack([text for _, text in entries], MEMORY_FILL, ENTRY_DELIMITER)
-    facts_in_memory = sum(1 for index in in_memory if entries[index][0] == "fact")
+    room = MEMORY_FILL - len(note)
+    self_first, self_cost = _take(established, min(room, MEMORY_FILL // SELF_FACT_SHARE))
+    other_used, other_cost = _take(other, room - self_cost)
+    held_back = [index for index in range(len(established)) if index not in set(self_first)]
+    more, _ = _take([established[index] for index in held_back], room - self_cost - other_cost)
+    self_used = sorted(self_first + [held_back[index] for index in more])
+
     stats = {
-        "facts_total": len(facts), "facts_in_user": len(in_user), "facts_in_memory": facts_in_memory,
-        "facts_archive_only": len(facts) - len(in_user) - facts_in_memory,
-        "self_facts_total": len(established),
-        "self_facts_in_memory": sum(1 for index in in_memory if entries[index][0] == "self"),
+        "facts_total": len(facts), "facts_in_user": len(in_user), "facts_in_memory": len(other_used),
+        "facts_archive_only": len(facts) - len(in_user) - len(other_used),
+        "self_facts_total": len(established), "self_facts_in_memory": len(self_used),
     }
-    return (ENTRY_DELIMITER.join(about_user[i] for i in in_user),
-            ENTRY_DELIMITER.join(entries[i][1] for i in in_memory), stats)
+    memory = [note] + [other[index] for index in other_used] + [established[index] for index in self_used]
+    return ENTRY_DELIMITER.join(about_user[i] for i in in_user), ENTRY_DELIMITER.join(memory), stats
 
 
 def _inline(item: Any) -> str:
