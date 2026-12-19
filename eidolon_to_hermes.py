@@ -29,8 +29,9 @@ MEMORY_FILL = MEMORY_LIMIT * 3 // 4
 # Hermes joins memory entries with this (tools/memory_tool_store.py ENTRY_DELIMITER).
 ENTRY_DELIMITER = "\n§\n"
 ARCHIVE_NOTE = (
-    "Everything else I knew in Eidolon (all facts, my journal, my own goals for our relationship, my insights "
-    "about the user, episodic memories) is in the eidolon/ folder of my Hermes home. Read it with file tools "
+    "My Eidolon archive is in the eidolon/ folder of my Hermes home. Start with eidolon/overview.md, my own "
+    "summary of the user. The folder also has all facts, facts about me, my journal, my own goals for our "
+    "relationship, my insights about the user, their decisions and remembered moments. Read it with file tools "
     "when I need detail."
 )
 
@@ -169,17 +170,59 @@ def _json_bytes(value: Any) -> int:
 
 # ---- Task 1: personality and memory files ------------------------------------------------
 
+def _is_current(fact: dict[str, Any]) -> bool:
+    """The export guide's current-fact test: not replaced, not ended, not historical or disputed."""
+    return (fact.get("claim_status") in (None, "current") and not fact.get("superseded_by")
+            and not fact.get("resolved_at"))
+
+
+def _fact_rank(fact: dict[str, Any]) -> int:
+    """Names first, then facts the user stated or corrected, then everything else."""
+    if fact.get("predicate") == "HAS_NAME":
+        return 0
+    return 1 if fact.get("evidence_status") == "user_corrected" else 2
+
+
+def _said_at(fact: dict[str, Any]) -> Optional[float]:
+    """When it was said; ``created_at`` is only when Eidolon saved the record."""
+    return _epoch(fact.get("asserted_at")) or _epoch(fact.get("created_at"))
+
+
 def current_facts(export: dict[str, Any]) -> list[dict[str, Any]]:
-    """Facts still in force, most important first (then newest, then id)."""
-    facts = [
-        fact for fact in _rows(_section(export, "memories").get("facts"))
-        if _text(fact.get("fact")) and not fact.get("superseded_by")
-        and fact.get("claim_status") in (None, "current")
-    ]
+    """Facts still in force: names and user-confirmed facts first, then by importance, newest, id."""
+    facts = [fact for fact in _rows(_section(export, "memories").get("facts"))
+             if _text(fact.get("fact")) and _is_current(fact)]
     facts.sort(key=lambda f: str(f.get("id") or ""))
-    facts.sort(key=lambda f: _epoch(f.get("created_at")) or 0.0, reverse=True)
+    facts.sort(key=lambda f: _said_at(f) or 0.0, reverse=True)
     facts.sort(key=lambda f: _number(f.get("importance")), reverse=True)
+    facts.sort(key=_fact_rank)
     return facts
+
+
+def _scope(fact: dict[str, Any]) -> str:
+    """``user`` (the human and their life), ``shared`` (the relationship) or ``character`` (the companion)."""
+    scope = fact.get("scope")
+    return scope if scope in ("shared", "character") else "user"
+
+
+def companion_self_facts(export: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Facts the companion holds about itself: ``(established, mentioned in passing)``.
+
+    ``character_fact_candidates`` holds both. ``active`` entries are established; ``candidate`` entries are
+    passing remarks; replaced entries are left out.
+    """
+    established: list[str] = []
+    passing: list[str] = []
+    for row in _rows(export.get("character_fact_candidates")):
+        if row.get("superseded_by"):
+            continue
+        pair = ": ".join(filter(None, [_text(row.get("predicate")), _text(row.get("object_value"))]))
+        text = _text(row.get("fact")) or pair
+        if text and row.get("status") == "active":
+            established.append(text)
+        elif text and row.get("status") == "candidate":
+            passing.append(text)
+    return established, passing
 
 
 def _pack(texts: list[str], limit: int, delimiter: str) -> list[int]:
@@ -199,31 +242,35 @@ def pack_entries(texts: list[str], limit: int, delimiter: str) -> tuple[str, int
     return delimiter.join(texts[i] for i in used), len(used)
 
 
-def _about_companion(fact: dict[str, Any]) -> bool:
-    return fact.get("scope") == "character"
-
-
 def build_memory_files(export: dict[str, Any]) -> tuple[str, str, dict[str, int]]:
     """``(USER.md, MEMORY.md, stats)``, each filled to three quarters of its Hermes default limit.
 
-    USER.md is Hermes's profile of the user, so only facts about the user go there. Facts about the
-    companion lead MEMORY.md, followed by the user facts that did not fit USER.md.
+    USER.md is Hermes's profile of the user, so only facts about the user go there. MEMORY.md holds the
+    archive note, what the companion established about itself, facts about the relationship, and then the
+    user facts that did not fit USER.md.
     """
     facts = current_facts(export)
-    about_user = [_text(fact.get("fact")) for fact in facts if not _about_companion(fact)]
-    about_companion = [_text(fact.get("fact")) for fact in facts if _about_companion(fact)]
+    by_scope: dict[str, list[str]] = {"user": [], "shared": [], "character": []}
+    for fact in facts:
+        by_scope[_scope(fact)].append(_text(fact.get("fact")))
+    about_user = by_scope["user"]
     in_user = _pack(about_user, USER_FILL, ENTRY_DELIMITER)
     taken = set(in_user)
     rest = [text for index, text in enumerate(about_user) if index not in taken]
-    memory_entries = [ARCHIVE_NOTE, *about_companion, *rest]
-    in_memory = _pack(memory_entries, MEMORY_FILL, ENTRY_DELIMITER)
-    facts_in_memory = sum(1 for index in in_memory if index > 0)
+
+    established, _ = companion_self_facts(export)
+    entries = ([("note", ARCHIVE_NOTE)] + [("self", text) for text in established]
+               + [("fact", text) for text in by_scope["character"] + by_scope["shared"] + rest])
+    in_memory = _pack([text for _, text in entries], MEMORY_FILL, ENTRY_DELIMITER)
+    facts_in_memory = sum(1 for index in in_memory if entries[index][0] == "fact")
     stats = {
         "facts_total": len(facts), "facts_in_user": len(in_user), "facts_in_memory": facts_in_memory,
         "facts_archive_only": len(facts) - len(in_user) - facts_in_memory,
+        "self_facts_total": len(established),
+        "self_facts_in_memory": sum(1 for index in in_memory if entries[index][0] == "self"),
     }
     return (ENTRY_DELIMITER.join(about_user[i] for i in in_user),
-            ENTRY_DELIMITER.join(memory_entries[i] for i in in_memory), stats)
+            ENTRY_DELIMITER.join(entries[i][1] for i in in_memory), stats)
 
 
 def _render_value(value: Any) -> str:
@@ -243,6 +290,7 @@ def _render_value(value: Any) -> str:
     return "" if value is None else str(value)
 
 
+# persona_definition is the source of truth; the three after it are legacy fields, still valid when present.
 _SOUL_SECTIONS = (
     ("pronouns", "Pronouns"), ("description", "Description"), ("persona_definition", "Persona"),
     ("conversation_style", "Conversation style"), ("conversation_guidelines", "Conversation guidelines"),
@@ -259,6 +307,10 @@ def build_soul(export: dict[str, Any]) -> str:
         body = _render_value(character.get(key))
         if body:
             parts.append(f"## {heading}\n\n{body}")
+    visual = _section(character, "visual_dna")
+    appearance = _text(visual.get("description")) or _text(visual.get("visual_description"))
+    if appearance:
+        parts.append(f"## Appearance\n\n{appearance}")
     return "\n\n".join(parts) + "\n"
 
 
@@ -287,65 +339,113 @@ def _transcript(chat: dict[str, Any], companion: str) -> str:
     return _doc(title, blocks)
 
 
-def build_archive(export: dict[str, Any], transcripts: bool) -> dict[str, str]:
-    """Relative path to file text for the ``eidolon/`` archive."""
-    companion = _text(_section(export, "character").get("name")) or "Companion"
-    fact_lines: dict[bool, list[str]] = {False: [], True: []}
-    for fact in current_facts(export):
-        fact_lines[_about_companion(fact)].append(
-            f"- {_text(fact.get('fact'))} "
-            f"(importance {_number(fact.get('importance')):g}, recorded {_day(fact.get('created_at'))})")
-    facts = [f"## {heading}\n\n" + "\n".join(lines)
-             for heading, lines in (("About the user", fact_lines[False]), (f"About {companion}", fact_lines[True]))
-             if lines]
+def _fact_line(fact: dict[str, Any]) -> str:
+    when = (f"said {_day(fact.get('asserted_at'))}" if _epoch(fact.get("asserted_at")) is not None
+            else f"saved {_day(fact.get('created_at'))}")
+    confirmed = ", confirmed by the user" if fact.get("evidence_status") == "user_corrected" else ""
+    return f"- {_text(fact.get('fact'))} (importance {_number(fact.get('importance')):g}, {when}{confirmed})"
 
-    journal: list[str] = []
+
+def _decision_block(decision: dict[str, Any]) -> str:
+    title = _text(decision.get("title")) or "Untitled decision"
+    state = decision.get("state")
+    if not isinstance(state, dict):
+        # The guide: when state is null, do not work out a current answer from the history.
+        return f"## {title}\n\nThe current state is not available (part of its history was removed or withheld)."
+    lines = [f"- Decided: {_text(state.get('intent')) or 'not stated'}",
+             f"- Status: {_text(state.get('status')) or 'unknown'}",
+             f"- Carried out: {_text(state.get('execution_status')) or 'unverified'}"]
+    if _text(state.get("rationale")):
+        lines.append(f"- Why: {_text(state.get('rationale'))}")
+    if decision.get("availability") not in (None, "available"):
+        lines.append(f"- Note: {decision.get('availability')}")
+    return f"## {title}\n\n" + "\n".join(lines)
+
+
+def build_archive(export: dict[str, Any], transcripts: bool) -> dict[str, str]:
+    """Relative path to file text for the ``eidolon/`` archive.
+
+    Meanings follow Eidolon's export schema guide (eidolon-companion-import-guide.md).
+    """
+    companion = _text(_section(export, "character").get("name")) or "Companion"
+
+    fact_lines: dict[str, list[str]] = {"user": [], "shared": [], "character": []}
+    for fact in current_facts(export):
+        fact_lines[_scope(fact)].append(_fact_line(fact))
+    facts = [f"## {heading}\n\n" + "\n".join(fact_lines[scope]) for scope, heading in (
+        ("user", "About the user"), ("shared", "About the two of you"), ("character", f"About {companion}"))
+        if fact_lines[scope]]
+
+    established, passing = companion_self_facts(export)
+    self_facts = [f"## {heading}\n\n" + "\n".join(f"- {text}" for text in texts) for heading, texts in (
+        ("Established", established), ("Mentioned in passing (not established)", passing)) if texts]
+
     top_of_mind = _section(export, "top_of_mind_journal")
-    top = [_text(top_of_mind.get("content"))]
+    overview = [_text(top_of_mind.get("content"))]
     for key, label in (("pinned_thoughts", "Pinned thoughts"), ("tags", "Tags")):
         extra = _render_value(top_of_mind.get(key))
         if extra:
-            top.append(f"### {label}\n\n{extra}")
-    if any(top):
-        journal.append("## Top of mind\n\n" + "\n\n".join(filter(None, top)))
+            overview.append(f"## {label}\n\n{extra}")
+    overview = [block for block in overview if block]
+
+    journal: list[str] = []
     for entry in _rows(export.get("journal")):
         content = _text(entry.get("content"))
         if content:
-            heading = " ".join(filter(None, [_day(entry.get("entry_date")), _text(entry.get("title"))]))
-            kind = _text(entry.get("entry_type"))
-            journal.append(f"## {heading}\n\n" + (f"*{kind}*\n\n" if kind else "") + content)
+            kind = _text(entry.get("entry_type")) or "entry"
+            heading = " ".join(filter(None, [_text(entry.get("entry_date"))[:10], f"{kind}:", _text(entry.get("title"))]))
+            journal.append(f"## {heading}\n\n{content}")
 
     goals = [
         f"- {_text(goal.get('description')) or _text(goal.get('slug'))} "
-        f"(status {goal.get('status') or 'not_started'}, progress {_number(goal.get('progress_score')):g})"
+        f"(status {goal.get('status') or 'not_started'}, progress {_number(goal.get('progress_score')):g} of 1)"
         for goal in _rows(export.get("goals")) if _text(goal.get("description")) or _text(goal.get("slug"))
     ]
     insights = [
-        f"- {_text(insight.get('content'))} (importance {_number(insight.get('importance')):g})"
+        f"- {_text(insight.get('content'))} (saved {_day(insight.get('created_at'))})"
         for insight in _rows(export.get("insights")) if _text(insight.get("content"))
     ]
-    episodic = [
-        f"- {_day(memory.get('created_at'))}: {_text(memory.get('text'))}"
-        for memory in _rows(_section(export, "memories").get("episodic")) if _text(memory.get("text"))
-    ]
+    episodic = []
+    for memory in _rows(_section(export, "memories").get("episodic")):
+        if _text(memory.get("text")):
+            kind = ", ".join(filter(None, [_text(memory.get("memory_type")), _text(memory.get("speaker"))]))
+            episodic.append(f"- {_day(memory.get('created_at'))} [{kind or 'unknown'}]: {_text(memory.get('text'))}")
+    decisions = [_decision_block(decision) for decision in _rows(export.get("decisions"))]
 
     files = {
-        "eidolon/facts.md": _doc("Facts", facts, f"What {companion} knew in Eidolon, most important first."),
+        "eidolon/overview.md": _doc(
+            "Overview", overview,
+            f"{companion}'s own summary of the user, as it stood at export. This is {companion}'s private "
+            "understanding and interpretation, not the user's words. Read this first."),
+        "eidolon/facts.md": _doc(
+            "Facts", facts,
+            f"What {companion} knew in Eidolon and still held to be true. Names and facts the user confirmed "
+            "come first, then the most important. In the fact text, \"User\" means the human."),
+        "eidolon/companion_facts.md": _doc(
+            f"Facts about {companion}", self_facts,
+            f"What {companion} said about themself in chat. If any of it conflicts with SOUL.md, SOUL.md wins."),
+        "eidolon/decisions.md": _doc(
+            "Decisions", decisions,
+            "Decisions the user discussed or recorded. A commitment is not proof that it was carried out."),
         "eidolon/journal.md": _doc(
             "Journal", journal,
-            f"{companion}'s own journal: diary entries, dreams and what was on their mind. Written by {companion}, "
-            "not by the user."),
+            f"{companion}'s own journal, newest first: creative writing by {companion}, not by the user. Diary "
+            "entries reflect on real days. Dreams and musings are fiction or reflection, not events that happened."),
         "eidolon/goals.md": _doc(
             f"{companion}'s goals", ["\n".join(goals)] if goals else [],
-            f"These are {companion}'s own goals for the relationship with the user. They are not the user's goals. "
-            f"Status and progress show how far {companion} had come with each one."),
+            f"These are {companion}'s own goals for the relationship with the user, highest priority first. They "
+            f"are not the user's goals. The user's own goals are in facts.md (things they want or plan to do). "
+            f"Status and progress show how far {companion} had come; some goals may be old or no longer active."),
         "eidolon/insights.md": _doc(
             "Insights", ["\n".join(insights)] if insights else [],
-            f"What {companion} has come to understand about the user over time. These are {companion}'s readings, "
-            "not things the user stated as fact."),
+            f"What {companion} has come to understand about the user: {companion}'s inferences, most relevant "
+            "first. Treat them as impressions, not facts, and remember that older ones may be out of date."),
         "eidolon/episodic.md": _doc(
-            "Episodic memories", ["\n".join(episodic)] if episodic else [],
-            f"Moments from past conversations that {companion} remembers, with the day each happened."),
+            "Remembered moments", ["\n".join(episodic)] if episodic else [],
+            f"Moments {companion} remembers, kept for searching. Each line shows its kind and who spoke: "
+            "conversation and episodic come from chats; diary, dream, musing and reflection were written by "
+            f"{companion}; attachment describes a file. Many repeat the chats or the journal, so use them for "
+            "recall, not as separate facts."),
     }
     if transcripts:
         number = 0
@@ -500,6 +600,9 @@ def _import_guide(export: dict[str, Any], session_files: list[str], transcripts:
         "`memories/USER.md` and `memories/MEMORY.md` hold the most important facts, filled to three quarters "
         "of Hermes's default limits (1,375 and 2,200 characters) so the agent has room to save new things. Every current fact is in `eidolon/facts.md`; facts that were "
         "replaced or retired in Eidolon are left out.",
+        "The `eidolon/` folder is the full archive. `overview.md` is your companion's own summary of you; each "
+        "file starts with a line saying whose point of view it holds (for example, the goals are your "
+        "companion's goals for the relationship, not yours).",
         "Chats come across as text. Images, voice, the avatar, the diary and dream cycle and proactive "
         "messages do not move to Hermes.",
     ]
@@ -548,6 +651,9 @@ def _report(stats: dict[str, int], out: Path) -> str:
         f"Chats: {stats['chats_total']} in the export. {stats['sessions_written']} session(s) with "
         f"{stats['messages_written']} message(s) in {stats['session_files']} file(s) under sessions/.",
     ]
+    if stats["self_facts_total"]:
+        lines.insert(2, f"Facts your companion established about themself: {stats['self_facts_total']}. "
+                        f"{stats['self_facts_in_memory']} in memories/MEMORY.md, all in eidolon/companion_facts.md.")
     if stats["chats_skipped_empty"]:
         lines.append(f"Skipped {stats['chats_skipped_empty']} chat(s) with no text.")
     if stats["messages_dropped_role"]:

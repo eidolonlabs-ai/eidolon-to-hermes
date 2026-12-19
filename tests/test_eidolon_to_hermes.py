@@ -140,7 +140,8 @@ def test_soul_renders_lists_and_dicts():
 
 def test_archive_has_all_sections_even_when_empty():
     files = mod.build_archive({}, transcripts=False)
-    assert set(files) == {"eidolon/facts.md", "eidolon/journal.md", "eidolon/goals.md",
+    assert set(files) == {"eidolon/overview.md", "eidolon/facts.md", "eidolon/companion_facts.md",
+                          "eidolon/decisions.md", "eidolon/journal.md", "eidolon/goals.md",
                           "eidolon/insights.md", "eidolon/episodic.md"}
     assert "Nothing was exported for this section." in files["eidolon/journal.md"]
 
@@ -155,7 +156,7 @@ def test_archive_facts_lists_every_current_fact_once():
 
 def test_archive_sections_carry_their_content():
     files = mod.build_archive(make_export(), transcripts=False)
-    assert "Thinking about the trip." in files["eidolon/journal.md"] and "Dear diary." in files["eidolon/journal.md"]
+    assert "Thinking about the trip." in files["eidolon/overview.md"] and "Dear diary." in files["eidolon/journal.md"]
     assert "Get to know the user." in files["eidolon/goals.md"]
     assert "night owl" in files["eidolon/insights.md"] and "about tea" in files["eidolon/episodic.md"]
 
@@ -320,7 +321,7 @@ def test_skipped_and_cut_messages_are_counted():
 def test_journal_archive_keeps_pinned_thoughts_and_tags():
     export = make_export()
     export["top_of_mind_journal"].update({"pinned_thoughts": ["Ask about the exam"], "tags": ["travel"]})
-    text = mod.build_archive(export, transcripts=False)["eidolon/journal.md"]
+    text = mod.build_archive(export, transcripts=False)["eidolon/overview.md"]
     assert "Ask about the exam" in text and "travel" in text
 
 
@@ -393,3 +394,100 @@ def test_facts_about_the_companion_stay_out_of_the_user_profile():
     assert "rainy days" in memory_md and stats["facts_in_memory"] == 1
     facts_md = mod.build_archive(export, transcripts=False)["eidolon/facts.md"]
     assert facts_md.index("## About the user") < facts_md.index("two cats") < facts_md.index("## About Mira") < facts_md.index("rainy days")
+
+
+# ---- Meanings from the Eidolon export schema guide ---------------------------------------
+
+def test_a_fact_with_resolved_at_is_not_current():
+    export = {"memories": {"facts": [_fact(1), _fact(2, resolved_at="2026-05-01T00:00:00+00:00")]}}
+    assert [f["id"] for f in mod.current_facts(export)] == ["f001"]
+
+
+def test_name_and_user_corrected_facts_come_before_merely_important_ones():
+    export = {"memories": {"facts": [
+        _fact(1, importance=1.0), _fact(2, importance=0.2, evidence_status="user_corrected"),
+        _fact(3, importance=0.1, predicate="HAS_NAME")]}}
+    assert [f["id"] for f in mod.current_facts(export)] == ["f003", "f002", "f001"]
+
+
+def test_overview_is_its_own_file_and_named_first_in_the_memory_note():
+    files = mod.build_archive(make_export(), transcripts=False)
+    assert "Thinking about the trip." in files["eidolon/overview.md"]
+    assert "Thinking about the trip." not in files["eidolon/journal.md"]
+    assert "Mira's own summary of the user" in files["eidolon/overview.md"]
+    assert "eidolon/overview.md" in mod.ARCHIVE_NOTE
+
+
+def test_journal_says_dreams_and_musings_are_not_events():
+    text = mod.build_archive(make_export(), transcripts=False)["eidolon/journal.md"]
+    assert "fiction or reflection, not events" in text and "diary" in text
+
+
+def test_episodic_lines_show_what_kind_of_memory_each_is():
+    export = make_export()
+    export["memories"]["episodic"].append({"id": "e2", "text": "I dreamt of a lighthouse.", "memory_type": "dream",
+                                           "speaker": None, "created_at": "2026-02-03T00:00:00+00:00"})
+    text = mod.build_archive(export, transcripts=False)["eidolon/episodic.md"]
+    assert "[conversation, user]" in text and "[dream]" in text and "not as separate facts" in text
+
+
+def test_insights_are_impressions_and_do_not_show_the_fading_importance():
+    text = mod.build_archive(make_export(), transcripts=False)["eidolon/insights.md"]
+    assert "impressions, not facts" in text and "importance" not in text.split("\n\n", 2)[2]
+
+
+def test_goals_point_to_where_the_users_own_goals_are():
+    text = mod.build_archive(make_export(), transcripts=False)["eidolon/goals.md"]
+    assert "The user's own goals are in facts.md" in text
+
+
+def test_established_companion_self_facts_are_imported_and_passing_remarks_are_not():
+    export = make_export()
+    export["character_fact_candidates"] = [
+        {"id": "s1", "fact": "Mira grew up by the sea.", "predicate": "GREW_UP_IN", "object_value": "the coast",
+         "status": "active", "superseded_by": None},
+        {"id": "s2", "fact": None, "predicate": "LIKES", "object_value": "jasmine tea", "status": "active",
+         "superseded_by": None},
+        {"id": "s3", "fact": "Mira might like jazz.", "predicate": "LIKES", "object_value": "jazz",
+         "status": "candidate", "superseded_by": None},
+        {"id": "s4", "fact": "Mira lived inland.", "predicate": "LIVES_IN", "object_value": "inland",
+         "status": "superseded", "superseded_by": "s1"},
+    ]
+    user_md, memory_md, stats = mod.build_memory_files(export)
+    assert "grew up by the sea" in memory_md and "LIKES: jasmine tea" in memory_md
+    assert "jazz" not in memory_md and "inland" not in memory_md and "by the sea" not in user_md
+    assert stats["self_facts_in_memory"] == 2 and stats["facts_total"] == 40
+    text = mod.build_archive(export, transcripts=False)["eidolon/companion_facts.md"]
+    assert text.index("## Established") < text.index("by the sea") < text.index("## Mentioned in passing") < text.index("jazz")
+    assert "inland" not in text
+
+
+def test_shared_facts_go_to_the_agents_notes_under_their_own_heading():
+    export = {"character": {"name": "Mira"}, "memories": {"facts": [
+        _fact(1, fact="We watch the meteor shower every August.", scope="shared", predicate="SHARED_RITUAL"),
+        _fact(2, fact="The user has two cats.", scope="user")]}}
+    user_md, memory_md, _ = mod.build_memory_files(export)
+    assert "meteor shower" in memory_md and "meteor shower" not in user_md and "two cats" in user_md
+    assert "## About the two of you" in mod.build_archive(export, transcripts=False)["eidolon/facts.md"]
+
+
+def test_decisions_are_archived_and_an_unknown_state_is_not_guessed():
+    export = make_export()
+    export["decisions"] = [
+        {"id": "d1", "title": "Move to Lisbon", "availability": "available", "history_complete": True, "history": [],
+         "state": {"intent": "Move in spring", "status": "committed", "execution_status": "unverified",
+                   "rationale": "Closer to family"}},
+        {"id": "d2", "title": "", "availability": "source_unavailable", "history_complete": False, "state": None,
+         "history": [{"payload": {"intent": "secret plan"}}]},
+    ]
+    text = mod.build_archive(export, transcripts=False)["eidolon/decisions.md"]
+    assert "Move to Lisbon" in text and "committed" in text and "Closer to family" in text
+    assert "current state is not available" in text and "secret plan" not in text
+
+
+def test_soul_includes_appearance_from_visual_dna():
+    export = make_export()
+    export["character"]["visual_dna"] = {"gender": "female", "description": "Short silver hair, green coat."}
+    assert "## Appearance" in mod.build_soul(export) and "silver hair" in mod.build_soul(export)
+    export["character"]["visual_dna"] = {"visual_description": "Older key works too."}
+    assert "Older key works too." in mod.build_soul(export)

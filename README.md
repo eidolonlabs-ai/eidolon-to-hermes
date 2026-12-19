@@ -40,8 +40,9 @@ You need:
 
 1. Open Eidolon and go to your companion's settings page.
 2. Find the **Integrations & Data** section.
-3. Click **Export Companion Data**, wait for it to finish, then click
-   **Download Archive**.
+3. Under **Export Companion Data**, request the export, wait for it to finish,
+   then click **Download Archive**. Download it straight away: the link only
+   lasts a few minutes. You can export each companion once per hour.
 
 You get a file named like `companion_export_1234567890.json`. It contains your
 private conversations, so keep it somewhere safe and do not share it.
@@ -65,7 +66,7 @@ hermes-companion/
   SOUL.md                your companion's personality
   memories/USER.md       the most important facts about you
   memories/MEMORY.md     your companion's own notes
-  eidolon/               the full archive: facts, journal, goals, insights, memories
+  eidolon/               the full archive (see "What is in the archive" below)
   sessions/              your chat history, ready for Hermes to import
   import_sessions.py     a small helper that hands the chats to Hermes
 ```
@@ -124,6 +125,27 @@ with their name already filled in. In short:
    hermes -p mira chat
    ```
 
+## What is in the archive
+
+The `eidolon/` folder is everything your companion can look up later. Each file
+starts with a line saying whose point of view it holds, so your companion does
+not mix them up.
+
+| File | What it is |
+|---|---|
+| `overview.md` | Your companion's own summary of you. The best single overview. |
+| `facts.md` | Facts still held to be true, grouped: about you, about the two of you, about your companion. |
+| `companion_facts.md` | What your companion said about themself in chat. |
+| `decisions.md` | Decisions you discussed or recorded. |
+| `goals.md` | Your **companion's** goals for the relationship, not your goals. Your own goals are in `facts.md`. |
+| `insights.md` | Your companion's impressions of you. Impressions, not facts. |
+| `journal.md` | Your companion's diary entries, dreams and musings. Dreams and musings are fiction or reflection, not events. |
+| `episodic.md` | Remembered moments, kept for searching. Many repeat the chats or the journal. |
+| `transcripts/` | Every chat as a readable file (only with `--transcripts`). |
+
+These meanings come from Eidolon's own description of the export format, copied
+here as [`docs/eidolon-export-format.md`](docs/eidolon-export-format.md).
+
 ## Check that it worked
 
 ```bash
@@ -162,10 +184,11 @@ export file.
   important facts there, leaves room for your companion to learn new things,
   and puts everything else in `eidolon/facts.md`, which your companion can read
   when needed.
-- **Only current facts move.** Facts that were replaced or retired in Eidolon
-  are left out.
-- **Goals are your companion's goals** for the relationship, not your own. The
-  archive files each say whose point of view they hold.
+- **Only current facts move.** Facts that were replaced, ended or disputed in
+  Eidolon are left out. Your name and facts you confirmed yourself are placed
+  first.
+- **Not used:** Eidolon's bookkeeping about where each fact came from, and
+  earlier versions of the overview.
 - **Running the chat import twice is safe** with the helper: it tells you the
   file was already imported and changes nothing.
 - **Your companion's name is not allowed in Hermes?** Hermes refuses a few
