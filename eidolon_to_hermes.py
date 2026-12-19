@@ -273,20 +273,26 @@ def build_memory_files(export: dict[str, Any]) -> tuple[str, str, dict[str, int]
             ENTRY_DELIMITER.join(entries[i][1] for i in in_memory), stats)
 
 
+def _inline(item: Any) -> str:
+    """One value on one line: text as it is, a list of plain values joined with commas, anything else as JSON."""
+    if isinstance(item, str):
+        return item.strip()
+    if item is None:
+        return ""
+    if isinstance(item, list) and all(isinstance(part, (str, int, float)) and not isinstance(part, bool)
+                                      for part in item):
+        return ", ".join(str(part).strip() for part in item if str(part).strip())
+    return json.dumps(item, ensure_ascii=False, sort_keys=True)
+
+
 def _render_value(value: Any) -> str:
+    """A persona field as markdown. Empty entries are left out."""
     if isinstance(value, str):
         return value.strip()
     if isinstance(value, dict):
-        lines = []
-        for key in value:
-            item = value[key]
-            shown = item.strip() if isinstance(item, str) else json.dumps(item, ensure_ascii=False, sort_keys=True)
-            lines.append(f"- {key}: {shown}")
-        return "\n".join(lines)
+        return "\n".join(f"- {key}: {_inline(value[key])}" for key in value if _inline(value[key]))
     if isinstance(value, list):
-        return "\n".join(
-            f"- {item.strip() if isinstance(item, str) else json.dumps(item, ensure_ascii=False, sort_keys=True)}"
-            for item in value)
+        return "\n".join(f"- {_inline(item)}" for item in value if _inline(item))
     return "" if value is None else str(value)
 
 

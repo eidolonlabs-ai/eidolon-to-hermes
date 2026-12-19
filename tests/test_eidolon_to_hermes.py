@@ -503,3 +503,14 @@ def test_merged_messages_are_counted_and_reported(tmp_path, capsys):
     assert mod.main([str(src), "--out", str(tmp_path / "o")]) == 0
     out = capsys.readouterr().out
     assert "14 message(s) in the export" in out and "Joined 1 back-to-back message(s)" in out
+
+
+def test_traits_object_renders_as_plain_text_not_json():
+    export = make_export()
+    export["character"]["personality_traits"] = {"tone": "warm", "traits": ["curious", "kind"], "response_style": "",
+                                                 "extra": {"a": 1}}
+    soul = mod.build_soul(export)
+    assert "- traits: curious, kind" in soul and "- tone: warm" in soul
+    assert '["curious"' not in soul and "response_style" not in soul and '- extra: {"a": 1}' in soul
+    export["character"]["conversation_guidelines"] = ["Be honest", ["nested", "list"]]
+    assert "- nested, list" in mod.build_soul(export)
